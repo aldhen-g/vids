@@ -59,6 +59,7 @@ def fix_words(ew):
 
 def captions(keeps, words):
     def remap(t):
+        if keeps is None: return t          # words already on the final timeline (transcribed from the finished cut)
         acc = 0.0
         for s, e in keeps:
             if s <= t <= e: return acc + (t - s)
@@ -98,6 +99,9 @@ Style: Cap,Inter,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+
+srt_t = lambda x: ts(x).replace(".", ",") + "0"
+ass_t = lambda x: ts(x)
 
 def cmd_plan(job, nchunks, outdir, fps=None, dur=None):
     os.makedirs(outdir, exist_ok=True)
@@ -176,7 +180,7 @@ def cmd_video(video, outdir, cid):
     ass = os.path.join(outdir, f"chunk_{cid}.ass")
     # fps first: phone video is variable frame rate; this makes it constant so frame count = time * fps (no drift)
     vf = f"fps={fps:.6f}:round=near,select='{sel}',setpts=N/({fps:.6f}*TB),{scale},format=yuv420p"
-    if plan["captions"]: vf += f",subtitles={ass}"
+    # captions are NOT burned here: they are built from the transcript of the finished cut and burned in assemble
     gf = os.path.join(outdir, f"vgraph_{cid}.txt"); open(gf, "w").write(f"[0:v]{vf}[v]")
     out = os.path.join(outdir, f"chunk_{cid}.mp4")
     ff("-ss", f"{seek:.4f}", "-t", f"{span:.4f}", "-i", video, "-filter_complex_script", gf, "-map", "[v]", "-an",
@@ -200,6 +204,19 @@ def cmd_assemble(outdir, out):
     open(lst, "w").write("".join(f"file '{os.path.abspath(os.path.join(outdir, f'chunk_{c['id']}.mp4'))}'\n" for c in plan["chunks"]))
     ff("-f", "concat", "-safe", "0", "-i", lst, "-i", os.path.join(outdir, "audio.m4a"), "-map", "0:v", "-map", "1:a",
        "-c", "copy", "-movflags", "+faststart", out)
+    vw = os.path.join(outdir, "words.json")
+    if plan["captions"] and os.path.exists(vw):
+        caps = captions(None, json.load(open(vw)))
+        with open(os.path.join(outdir, "captions.srt"), "w") as f:
+            for n, (a, b, t) in enumerate(caps, 1): f.write(f"{n}\n{srt_t(a)} --> {srt_t(b)}\n{t}\n\n")
+        ev = [f"Dialogue: 0,{ass_t(a)},{ass_t(b)},Cap,,0,0,0,,{t.replace(chr(10), ' ')}" for a, b, t in caps]
+        assf = os.path.join(outdir, "final.ass")
+        open(assf, "w").write(ASS_HEAD + "\n".join(ev) + "\n")
+        tmp = out + ".nocap.mov"; os.replace(out, tmp)
+        ff("-i", tmp, "-vf", f"subtitles={assf}", "-c:v", "libx264", "-preset", "veryfast" if PREVIEW else "medium",
+           "-crf", "34" if PREVIEW else "19", *(["-maxrate", "300k", "-bufsize", "600k"] if PREVIEW else []),
+           "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out)
+        os.remove(tmp)
     shutil.copy(os.path.join(outdir, "captions.srt"), out.rsplit(".", 1)[0] + ".srt")
     vd = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
                                "-of", "default=nw=1:nk=1", out], capture_output=True, text=True).stdout.split()[0])

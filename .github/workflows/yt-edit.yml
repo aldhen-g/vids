@@ -151,7 +151,12 @@ jobs:
           PROMPT="$(cat "$JOB/prompt.txt" 2>/dev/null || echo '')"
           python3 yt-editor/scripts/transcribe.py audio/audio.m4a verify "$PROMPT"
       - uses: actions/upload-artifact@v4
-        with: { name: verify, path: verify/transcript.txt, retention-days: 7 }
+        with:
+          name: verify
+          path: |
+            verify/transcript.txt
+            verify/words.json
+          retention-days: 7
 
   # ------------------------------------------------------------- render: picture chunks in parallel
   video:
