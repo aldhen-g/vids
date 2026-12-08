@@ -164,7 +164,7 @@ def cmd_audio(video, outdir):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", prog, "-af", "ebur128=peak=true", "-f", "null", "-"],
                        capture_output=True, text=True).stderr
     I = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1]); gain = -14.0 - I + 0.3
-    ff("-i", prog, "-af", f"volume={gain:.2f}dB,alimiter=limit={0.70 if PREVIEW else 0.84}:attack=3:release=40:level=0",
+    ff("-i", prog, "-af", f"volume={gain:.2f}dB,alimiter=limit={0.55 if PREVIEW else 0.84}:attack=3:release=40:level=0",
        "-c:a", "aac", "-b:a", "56k" if PREVIEW else "256k", *(["-ac", "1"] if PREVIEW else []), "-ar", "48000", os.path.join(outdir, "audio.m4a"))
     os.remove(wav); os.remove(prog)
     print(f"audio: measured {I} LUFS, gain {gain:.2f} dB", flush=True)

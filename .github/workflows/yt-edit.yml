@@ -197,6 +197,7 @@ jobs:
         with: { path: pipe, merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
           OUT="${{ inputs.job }}_${{ inputs.version }}.mov"
           python3 yt-editor/scripts/pipeline.py assemble pipe "$OUT"
