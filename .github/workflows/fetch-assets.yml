@@ -1,0 +1,14 @@
+name: fetch-assets
+on:
+  workflow_dispatch:
+    inputs:
+      queries: { description: "Commons search queries separated by ;", required: true }
+      per_query: { default: "4" }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 yt-editor/scripts/commons.py assets "${{ inputs.queries }}" ${{ inputs.per_query }}
+      - uses: actions/upload-artifact@v4
+        with: { name: assets, path: assets, retention-days: 3 }
