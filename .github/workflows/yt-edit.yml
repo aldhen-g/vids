@@ -43,7 +43,7 @@ jobs:
       - name: Download raw video from Drive
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          gdown --fuzzy "https://drive.google.com/file/d/${{ inputs.drive_id }}/view" -O raw.mov
+          gdown "${{ inputs.drive_id }}" -O raw.mov
           ls -la raw.mov
       - name: Cache Whisper model
         uses: actions/cache@v4
