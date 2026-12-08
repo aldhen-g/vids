@@ -11,7 +11,10 @@ Writes keeps.json and edit_script.txt (the exact words the cut will say) for rea
 import json, os, re, sys
 job = sys.argv[1]
 w = json.load(open(os.path.join(job, "words.json")))
-norm = lambda s: re.sub(r"[^a-z0-9']", "", s.lower())
+ALIAS = {"novice": "novus", "ii": "2", "two": "2", "too": "2", "vatican2": "vatican", "forebearers": "forebears", "2nd": "2"}
+def norm(s):
+    t = re.sub(r"[^a-z0-9']", "", s.lower())
+    return ALIAS.get(t, t)
 toks = [norm(x["w"]) for x in w]
 FILLERS = {"um", "uh", "umm", "uhh"}
 SMALL = {"the", "a", "i", "it", "we", "he", "and", "of", "to", "in", "that", "this", "is", "into", "they", "my", "so", "if", "was", "are", "as", "on", "for", "now", "how", "it's", "i'm", "i've", "what", "there's", "can", "but", "just"}
@@ -21,6 +24,7 @@ cidx = [i for i in range(len(toks)) if toks[i] not in FILLERS]
 cidx = [i for k, i in enumerate(cidx) if not (k + 1 < len(cidx) and toks[i] == toks[cidx[k + 1]] and toks[i] in SMALL)]
 ctok = [toks[i] for i in cidx]
 
+MISSES = []
 def find(phrase, hint, after=None):
     p = [norm(t) for t in phrase.split() if norm(t)]
     best = None
@@ -28,7 +32,8 @@ def find(phrase, hint, after=None):
         if ctok[k:k + len(p)] == p and (after is None or cidx[k] >= after):
             d = abs(cidx[k] - hint)
             if best is None or d < best[0]: best = (d, k)
-    if best is None: sys.exit(f"NOT FOUND: {phrase!r} near {hint}")
+    if best is None:
+        MISSES.append(f"NOT FOUND: {phrase!r} near {hint}"); return 0, len(p)
     return best[1], len(p)      # position in the cleaned list
 
 pieces = []
@@ -43,10 +48,11 @@ for ln in open(os.path.join(job, "edit_pieces.txt")):
         k1 = None
         for k in range(k0, len(ctok) - len(pb) + 1):
             if ctok[k:k + len(pb)] == pb: k1 = k + len(pb) - 1; break
-        if k1 is None: sys.exit(f"END NOT FOUND after start: {b!r}")
+        if k1 is None: MISSES.append(f"END NOT FOUND after start: {b!r}"); k1 = k0
     else:
         k0, n = find(body, hint); k1 = k0 + n - 1
     pieces.append((cidx[k0], cidx[k1]))
+    if MISSES and not MISSES[-1].startswith("L"): MISSES[-1] = "L" + str(len(pieces)) + " " + MISSES[-1]
 
 # collect kept word indices per piece, dropping fillers and small-word stutters
 runs = []        # list of lists of word indices, one per contiguous kept stretch
@@ -140,6 +146,7 @@ def tighten(rs, minq=0.80, pad=0.32):
         if end - cur > 0.15: res.append([cur, end])
     return res
 
+if MISSES: sys.exit("\n".join(MISSES))
 keeps = []
 for idx in runs: keeps += seg_times(idx)
 # merge keeps that touch or overlap, drop slivers
