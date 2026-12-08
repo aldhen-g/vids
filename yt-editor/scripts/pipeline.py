@@ -140,7 +140,8 @@ def cmd_video(video, outdir, cid):
     sel = "+".join(f"gte(t,{s-seek-half:.4f})*lt(t,{e-seek-half:.4f})" for s, e in keeps)
     scale = f"scale='if(gt(iw,ih),-2,{H})':'if(gt(iw,ih),{H},-2)':flags=lanczos"
     ass = os.path.join(outdir, f"chunk_{cid}.ass")
-    vf = f"select='{sel}',setpts=N/({fps:.6f}*TB),{scale},format=yuv420p"
+    # fps first: phone video is variable frame rate; this makes it constant so frame count = time * fps (no drift)
+    vf = f"fps={fps:.6f}:round=near,select='{sel}',setpts=N/({fps:.6f}*TB),{scale},format=yuv420p"
     if plan["captions"]: vf += f",subtitles={ass}"
     gf = os.path.join(outdir, f"vgraph_{cid}.txt"); open(gf, "w").write(f"[0:v]{vf}[v]")
     out = os.path.join(outdir, f"chunk_{cid}.mp4")

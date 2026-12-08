@@ -4,8 +4,10 @@ import json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp(prefix="selftest_")
 src = os.path.join(tmp, "src.mov"); job = os.path.join(tmp, "job"); os.makedirs(job)
+# Variable frame rate on purpose (like a phone): ~4% of frames dropped at random, timestamps kept.
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=24:d=90",
-                "-f", "lavfi", "-i", "sine=f=300:d=90,volume=0.3", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", src], check=True)
+                "-f", "lavfi", "-i", "sine=f=300:d=90,volume=0.3", "-vf", "select='gt(random(1),0.04)'", "-fps_mode", "vfr",
+                "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", src], check=True)
 keeps = [[0.5 + i * 7.0, 0.5 + i * 7.0 + 5.0 + (i % 3) * 0.37] for i in range(12)]
 json.dump({"keeps": keeps, "captions": True}, open(os.path.join(job, "keeps.json"), "w"))
 words = [{"w": w, "s": 0.6 + k * 0.5, "e": 0.9 + k * 0.5, "p": 0.9} for k, w in enumerate("Hello there. This is a test of the caption system. It should work.".split())]
