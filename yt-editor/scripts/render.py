@@ -11,7 +11,7 @@ keeps = [(float(a), float(b)) for a, b in cfg["keeps"]]
 X = 0.05  # half crossfade
 PREVIEW = os.environ.get("PREVIEW") == "1"
 H = 720 if PREVIEW else 1080
-work = os.path.join(job, "_work"); os.makedirs(work, exist_ok=True)
+work = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "work_" + os.path.basename(job.rstrip("/"))); os.makedirs(work, exist_ok=True)
 
 def probe(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",

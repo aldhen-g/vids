@@ -79,7 +79,8 @@ jobs:
           python3 yt-editor/scripts/render.py raw.mov "$JOB" "$OUT"
           ffmpeg -v error -i "$OUT" -vf "fps=1/20,scale=384:-2,tile=6x5" -frames:v 1 "${OUT%.mov}_sheet.jpg"
           cp "${OUT%.mov}.srt" "$JOB/" ; cp "${OUT%.mov}_sheet.jpg" "$JOB/"
-          git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
-          git add "$JOB"; git commit -m "render: ${{ inputs.job }} ${{ inputs.version }}" && git push
           TAG="${{ inputs.job }}-${{ inputs.version }}"
           gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file "$JOB/report.txt" --prerelease
+          git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
+          git add "$JOB/report.txt" "$JOB/${OUT%.mov}.srt" "$JOB/${OUT%.mov}_sheet.jpg"
+          git commit -m "render: ${{ inputs.job }} ${{ inputs.version }}" && git push || true
