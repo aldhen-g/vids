@@ -55,25 +55,68 @@ for i0, i1 in pieces:
     idx = [i for k, i in enumerate(idx) if not (k + 1 < len(idx) and toks[i] == toks[idx[k + 1]] and toks[i] in SMALL)]
     runs.append(idx)
 
+
+# ---- edges placed in real silence (energy.npy: dB every 10 ms), not on Whisper's timestamps, which drift in noisy audio
+E = None
+_ep = os.path.join(job, "energy.npy")
+if os.path.exists(_ep):
+    import numpy as np
+    E = np.load(_ep).astype("float32")
+    k3 = np.ones(3) / 3; E = np.convolve(E, k3, mode="same")
+
+def quiet_mask(t0, t1):
+    """True where the sound is close to the local noise floor (street noise changes, so the floor is local)."""
+    a, b = int(max(t0, 0) * 100), int(min(t1, len(E) / 100) * 100)
+    seg = E[a:b]
+    lo, hi = max(a - 150, 0), min(b + 150, len(E))
+    floor = np.percentile(E[lo:hi], 12)
+    return seg < floor + 7.0, a
+
+def refine_end(i):
+    """Earliest real silence (>= 80 ms) at or after the end of the last kept word; includes the word's full tail."""
+    wi = w[i]; nxt = w[i + 1]["s"] if i + 1 < len(w) else wi["e"] + 1
+    t_lo = max(wi["s"] + 0.12, wi["e"] - 0.10)
+    t_hi = max(wi["e"] + 0.25, min(wi["e"] + 0.7, nxt + 0.12))
+    if E is not None:
+        q, a0 = quiet_mask(t_lo, t_hi + 0.1)
+        run = 0
+        for k in range(len(q)):
+            run = run + 1 if q[k] else 0
+            if run >= 8: return (a0 + k - 7) / 100 + 0.03      # start of the quiet stretch + a hair of silence
+    return wi["e"] + 0.12
+
+def refine_start(j):
+    """Latest real silence (>= 80 ms) before the first kept word; excludes the previous (dropped) word."""
+    wj = w[j]; pe = w[j - 1]["e"] if j > 0 else 0.0
+    t_hi = wj["s"] + 0.05; t_lo = max(pe - 0.15, wj["s"] - 0.6, 0.0)
+    if E is not None and t_hi > t_lo:
+        q, a0 = quiet_mask(t_lo, t_hi)
+        run = 0
+        for k in range(len(q) - 1, -1, -1):
+            run = run + 1 if q[k] else 0
+            if run >= 8: return (a0 + k + 7) / 100 - 0.02      # end of the quiet stretch, just before speech begins
+    return max(wj["s"] - 0.06, 0.0)
+
 def seg_times(idx):
-    """Merge a piece into keep ranges; trim long gaps to ~0.4 s; pad edges without bleeding into dropped neighbours."""
-    out, cur = [], None
-    for k, i in enumerate(idx):
-        s, e = w[i]["s"], min(w[i]["e"], w[i]["s"] + 0.8)
-        pre = (s - w[i - 1]["e"]) if i > 0 else 0.3
-        post = (w[i + 1]["s"] - e) if i + 1 < len(w) else 0.3
-        # Whisper tends to end words early and start them about right: small lead-in, generous tail (a clipped last syllable is worse than a sliver of the next word)
-        pin = max(0.0, min(0.05, pre * 0.6)); pout = max(0.10, min(0.22, post * 0.8))
-        a, b = s - pin, e + pout
-        if cur and i == idx[k - 1] + 1 and w[i]["s"] - w[idx[k - 1]]["e"] <= 0.45:
-            cur[1] = b
-        elif cur and i == idx[k - 1] + 1:               # a real pause inside the piece: shorten it
-            out.append(cur); cur = [a, b]
-        else:
-            if cur: out.append(cur)
-            cur = [a, b]
-    if cur: out.append(cur)
-    return out
+    """Contiguous kept words -> keep ranges. Edges next to removed material sit in real silence; pauses inside a run are shortened to ~0.4 s."""
+    runs_, cur = [], [idx[0]]
+    for i in idx[1:]:
+        if i == cur[-1] + 1: cur.append(i)
+        else: runs_.append(cur); cur = [i]
+    runs_.append(cur)
+    out = []
+    for r in runs_:
+        a = refine_start(r[0]); piece = [[a, None]]
+        for k, i in enumerate(r):
+            e_i = refine_end(i) if i == r[-1] else None
+            if k + 1 < len(r):
+                gap = w[r[k + 1]]["s"] - w[i]["e"]
+                if gap > 0.45:                           # real pause inside the sentence: keep 0.2 s each side
+                    piece[-1][1] = w[i]["e"] + 0.2; piece.append([w[r[k + 1]]["s"] - 0.2, None])
+            else:
+                piece[-1][1] = e_i
+        out += [(x, y) for x, y in piece]
+    return [list(p) for p in out]
 
 keeps = []
 for idx in runs: keeps += seg_times(idx)
