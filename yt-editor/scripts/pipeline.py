@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 X = 0.05                                   # half of the audio crossfade
 PREVIEW = os.environ.get("PREVIEW") == "1"
-H = 720 if PREVIEW else 1080
+H = 540 if PREVIEW else 1080   # preview = small phone-friendly file
 
 def run(cmd, **kw):
     return subprocess.run(cmd, check=True, **kw)
@@ -127,7 +127,7 @@ def cmd_audio(video, outdir):
                        capture_output=True, text=True).stderr
     I = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1]); gain = -14.0 - I + 0.3
     ff("-i", prog, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.84:attack=3:release=40:level=0",
-       "-c:a", "aac", "-b:a", "256k", "-ar", "48000", os.path.join(outdir, "audio.m4a"))
+       "-c:a", "aac", "-b:a", "96k" if PREVIEW else "256k", "-ar", "48000", os.path.join(outdir, "audio.m4a"))
     os.remove(wav); os.remove(prog)
     print(f"audio: measured {I} LUFS, gain {gain:.2f} dB", flush=True)
 
@@ -147,7 +147,7 @@ def cmd_video(video, outdir, cid):
     out = os.path.join(outdir, f"chunk_{cid}.mp4")
     ff("-ss", f"{seek:.4f}", "-t", f"{span:.4f}", "-i", video, "-filter_complex_script", gf, "-map", "[v]", "-an",
        "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast" if PREVIEW else "faster",
-       "-crf", "26" if PREVIEW else "19", "-pix_fmt", "yuv420p", "-g", "48", "-bf", "2",
+       "-crf", "30" if PREVIEW else "19", *(["-maxrate", "700k", "-bufsize", "1400k"] if PREVIEW else []), "-pix_fmt", "yuv420p", "-g", "48", "-bf", "2",
        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", out)
     n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
                             "stream=nb_read_frames", "-of", "default=nw=1:nk=1", out], capture_output=True, text=True).stdout.split()[0])

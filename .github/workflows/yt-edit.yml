@@ -92,7 +92,9 @@ jobs:
       - id: cache
         uses: actions/cache/restore@v4
         with: { path: raw.mov, key: "${{ env.RAW_KEY }}", fail-on-cache-miss: true }
-      - run: python3 yt-editor/scripts/pipeline.py audio raw.mov pipe
+      - env:
+          PREVIEW: ${{ inputs.preview }}
+        run: python3 yt-editor/scripts/pipeline.py audio raw.mov pipe
       - uses: actions/upload-artifact@v4
         with: { name: audio, path: pipe/audio.m4a, retention-days: 2 }
 
