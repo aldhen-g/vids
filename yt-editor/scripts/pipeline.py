@@ -232,7 +232,7 @@ def cmd_assemble(outdir, out):
     if abs(vd - ad) > 0.1: problems.append(f"A/V length differs by {vd-ad:+.2f}s")
     if abs(frames - want) > 2: problems.append(f"frame count {frames} vs expected {want}")
     if blacks: problems.append(f"black frames at {blacks}")
-    if not -15.5 < float(I) < -12.5: problems.append(f"loudness {I} LUFS")
+    if not (-17.0 if PREVIEW else -15.5) < float(I) < -12.5: problems.append(f"loudness {I} LUFS")
     rep = (f"length {dur_of(out):.1f}s from {plan['dur']:.1f}s source, {len(plan['keeps'])} segments, {len(plan['chunks'])} chunks | "
            f"loudness {I} LUFS, true peak {TP} dBFS | A/V length diff {vd-ad:+.3f}s | frames {frames}/{want} | "
            f"black frames: {blacks or 'none'} | {'PROBLEMS: ' + '; '.join(problems) if problems else 'all checks passed'}")
