@@ -79,9 +79,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: plan, path: pipe, retention-days: 2 }
 
+  # ------------------------------------------------------------- render: make sure the raw video is cached (re-download if evicted)
+  raw:
+    if: inputs.stage == 'render'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - id: cache
+        uses: actions/cache/restore@v4
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}", lookup-only: true }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install -q gdown
+          gdown "${{ inputs.drive_id }}" -O raw.mov || { echo "::error::Could not download the video. Is it still shared as 'Anyone with the link'?"; exit 1; }
+          ls -la raw.mov
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}" }
+
   # ------------------------------------------------------------- render: audio (parallel with video)
   audio:
-    needs: plan
+    needs: [plan, raw]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -120,7 +138,7 @@ jobs:
 
   # ------------------------------------------------------------- render: picture chunks in parallel
   video:
-    needs: plan
+    needs: [plan, raw]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -160,11 +178,13 @@ jobs:
         run: |
           OUT="${{ inputs.job }}_${{ inputs.version }}.mov"
           python3 yt-editor/scripts/pipeline.py assemble pipe "$OUT"
+          python3 yt-editor/scripts/compare.py "$JOB/edit_script.txt" pipe/transcript.txt pipe/compare.txt || true
+          cat pipe/compare.txt >> pipe/report.txt 2>/dev/null || true
           ffmpeg -v error -i "$OUT" -vf "fps=1/20,scale=384:-2,tile=6x5" -frames:v 1 "${OUT%.mov}_sheet.jpg"
           TAG="${{ inputs.job }}-${{ inputs.version }}"
           gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file pipe/report.txt --prerelease
           cp pipe/report.txt "$JOB/report_${{ inputs.version }}.txt"
-          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt"
+          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt"; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
-          git add "$JOB/report_${{ inputs.version }}.txt" "$JOB/readback_${{ inputs.version }}.txt"
+          git add "$JOB"/report_${{ inputs.version }}.txt "$JOB"/readback_${{ inputs.version }}.txt "$JOB"/compare_${{ inputs.version }}.txt || true
           git commit -m "render: ${{ inputs.job }} ${{ inputs.version }}" && git push || true

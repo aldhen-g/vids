@@ -62,7 +62,8 @@ def seg_times(idx):
         s, e = w[i]["s"], min(w[i]["e"], w[i]["s"] + 0.8)
         pre = (s - w[i - 1]["e"]) if i > 0 else 0.3
         post = (w[i + 1]["s"] - e) if i + 1 < len(w) else 0.3
-        pin = max(0.0, min(0.14, pre * 0.6)); pout = max(0.0, min(0.22, post * 0.6))
+        # Whisper tends to end words early and start them about right: small lead-in, generous tail (a clipped last syllable is worse than a sliver of the next word)
+        pin = max(0.0, min(0.05, pre * 0.6)); pout = max(0.10, min(0.22, post * 0.8))
         a, b = s - pin, e + pout
         if cur and i == idx[k - 1] + 1 and w[i]["s"] - w[idx[k - 1]]["e"] <= 0.45:
             cur[1] = b
