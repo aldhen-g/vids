@@ -20,67 +20,128 @@ on:
         description: "1 = fast 720p preview, 0 = full 1080p"
         required: false
         default: "1"
+      chunks:
+        description: "How many parallel render pieces"
+        required: false
+        default: "4"
 permissions:
   contents: write
 concurrency:
-  group: yt-edit-${{ inputs.job }}
+  group: yt-edit-${{ inputs.job }}-${{ inputs.stage }}
+env:
+  JOB: yt-editor/jobs/${{ inputs.job }}
+  RAW_KEY: raw-${{ inputs.drive_id }}
+
 jobs:
-  edit:
+  # ------------------------------------------------------------- transcribe
+  transcribe:
+    if: inputs.stage == 'transcribe'
     runs-on: ubuntu-latest
-    timeout-minutes: 300
-    env:
-      JOB: yt-editor/jobs/${{ inputs.job }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-inter >/dev/null
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q faster-whisper gdown
-          ffmpeg -hide_banner -filters | grep -q zscale && echo "zscale ok"
-      - name: Cache raw video
-        id: cache
+      - id: cache
         uses: actions/cache/restore@v4
-        with:
-          path: raw.mov
-          key: raw-${{ inputs.drive_id }}
-      - name: Download raw video from Drive
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          gdown "${{ inputs.drive_id }}" -O raw.mov
-          ls -la raw.mov
-      - name: Save raw video to cache
-        if: steps.cache.outputs.cache-hit != 'true'
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: gdown "${{ inputs.drive_id }}" -O raw.mov
+      - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
-        with:
-          path: raw.mov
-          key: raw-${{ inputs.drive_id }}
-      - name: Cache Whisper model
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/huggingface
-          key: whisper-large-v3-turbo
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}" }
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: whisper-models }
       - name: Transcribe
-        if: inputs.stage == 'transcribe'
         run: |
           mkdir -p "$JOB"
           PROMPT="$(cat "$JOB/prompt.txt" 2>/dev/null || echo '')"
           python3 yt-editor/scripts/transcribe.py raw.mov "$JOB" "$PROMPT"
-          ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate,color_transfer:format=duration -of json raw.mov > "$JOB/probe.json"
+          ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,width,height:format=duration -of json raw.mov > "$JOB/probe.json"
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
-          git add "$JOB"; git commit -m "transcript: ${{ inputs.job }}" && git push
-      - name: Render
-        if: inputs.stage == 'render'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          git add "$JOB/transcript.txt" "$JOB/words.json" "$JOB/segments.json" "$JOB/probe.json"
+          git commit -m "transcript: ${{ inputs.job }}" && git push
+
+  # ------------------------------------------------------------- render: plan
+  plan:
+    if: inputs.stage == 'render'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      chunks: ${{ steps.p.outputs.chunks }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 yt-editor/scripts/pipeline.py plan "$JOB" "${{ inputs.chunks }}" pipe
+          echo "chunks=$(python3 -c "import json;print(json.dumps([c['id'] for c in json.load(open('pipe/plan.json'))['chunks']]))")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: plan, path: pipe, retention-days: 2 }
+
+  # ------------------------------------------------------------- render: audio (parallel with video)
+  audio:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - uses: actions/download-artifact@v4
+        with: { name: plan, path: pipe }
+      - id: cache
+        uses: actions/cache/restore@v4
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}", fail-on-cache-miss: true }
+      - run: python3 yt-editor/scripts/pipeline.py audio raw.mov pipe
+      - uses: actions/upload-artifact@v4
+        with: { name: audio, path: pipe/audio.m4a, retention-days: 2 }
+
+  # ------------------------------------------------------------- render: picture chunks in parallel
+  video:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        chunk: ${{ fromJson(needs.plan.outputs.chunks) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter >/dev/null
+      - uses: actions/download-artifact@v4
+        with: { name: plan, path: pipe }
+      - uses: actions/cache/restore@v4
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}", fail-on-cache-miss: true }
+      - env:
           PREVIEW: ${{ inputs.preview }}
+        run: python3 yt-editor/scripts/pipeline.py video raw.mov pipe ${{ matrix.chunk }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: |
+            pipe/chunk_${{ matrix.chunk }}.mp4
+            pipe/chunk_${{ matrix.chunk }}.json
+          retention-days: 2
+
+  # ------------------------------------------------------------- render: join, check, publish
+  assemble:
+    needs: [plan, audio, video]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - uses: actions/download-artifact@v4
+        with: { path: pipe, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           OUT="${{ inputs.job }}_${{ inputs.version }}.mov"
-          python3 yt-editor/scripts/render.py raw.mov "$JOB" "$OUT"
+          python3 yt-editor/scripts/pipeline.py assemble pipe "$OUT"
           ffmpeg -v error -i "$OUT" -vf "fps=1/20,scale=384:-2,tile=6x5" -frames:v 1 "${OUT%.mov}_sheet.jpg"
-          cp "${OUT%.mov}.srt" "$JOB/" ; cp "${OUT%.mov}_sheet.jpg" "$JOB/"
           TAG="${{ inputs.job }}-${{ inputs.version }}"
-          gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file "$JOB/report.txt" --prerelease
+          gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file pipe/report.txt --prerelease
+          cp pipe/report.txt "$JOB/report_${{ inputs.version }}.txt"
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
-          git add "$JOB/report.txt" "$JOB/${OUT%.mov}.srt" "$JOB/${OUT%.mov}_sheet.jpg"
+          git add "$JOB/report_${{ inputs.version }}.txt"
           git commit -m "render: ${{ inputs.job }} ${{ inputs.version }}" && git push || true
