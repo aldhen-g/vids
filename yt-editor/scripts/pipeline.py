@@ -109,6 +109,11 @@ def cmd_plan(job, nchunks, outdir, fps=None, dur=None):
         dur = float(pj["format"]["duration"])
     keeps = [(round(float(a) * fps) / fps, round(float(b) * fps) / fps) for a, b in cfg["keeps"]]
     keeps = [(s, e) for s, e in keeps if e - s > 0.1]
+    merged = []                                  # overlapping neighbours would repeat audio and lose frames: join them
+    for s, e in keeps:
+        if merged and merged[-1][0] <= s < merged[-1][1] + 1e-6: merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else: merged.append((s, e))
+    keeps = merged
     total = sum(e - s for s, e in keeps)
     nchunks = max(1, min(nchunks, len(keeps)))
     chunks, i0, acc = [], 0, 0.0

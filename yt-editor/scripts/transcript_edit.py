@@ -87,7 +87,8 @@ order = [[round(max(a, 0), 3), round(b, 3)] for idx in runs for a, b in seg_time
 # merge touching neighbours in play order
 final = []
 for a, b in order:
-    if final and abs(a - final[-1][1]) <= 0.02: final[-1][1] = b
+    if final and final[-1][0] <= a < final[-1][1] + 0.02:      # touching or padded into the previous piece: one continuous run
+        final[-1][1] = max(final[-1][1], b)
     else: final.append([a, b])
 json.dump({"keeps": final, "captions": True}, open(os.path.join(job, "keeps.json"), "w"))
 text = []
