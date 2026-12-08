@@ -163,7 +163,7 @@ for a, b in order:
     if final and final[-1][0] <= a < final[-1][1] + 0.02:      # touching or padded into the previous piece: one continuous run
         final[-1][1] = max(final[-1][1], b)
     else: final.append([a, b])
-json.dump({"keeps": final, "captions": True}, open(os.path.join(job, "keeps.json"), "w"))
+json.dump({"keeps": final, "captions": False}, open(os.path.join(job, "keeps.json"), "w"))
 text = []
 for idx in runs: text.append(" ".join(w[i]["w"] for i in idx))
 open(os.path.join(job, "edit_script.txt"), "w").write("\n".join(text) + "\n")
