@@ -9,7 +9,7 @@ on:
         description: "Google Drive file id of the raw video (link-shared)"
         required: true
       stage:
-        description: "transcribe or render"
+        description: "transcribe, energy or render"
         required: true
         default: transcribe
       version:
@@ -62,6 +62,23 @@ jobs:
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
           git add "$JOB/transcript.txt" "$JOB/words.json" "$JOB/segments.json" "$JOB/probe.json"
           git commit -m "transcript: ${{ inputs.job }}" && git push
+
+  # ------------------------------------------------------------- energy (loudness map used to place cuts in real silence)
+  energy:
+    if: inputs.stage == 'energy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q numpy
+      - uses: actions/cache/restore@v4
+        with: { path: raw.mov, key: "${{ env.RAW_KEY }}", fail-on-cache-miss: true }
+      - run: |
+          python3 yt-editor/scripts/energy.py raw.mov "$JOB/energy.npy"
+          git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
+          git add "$JOB/energy.npy"; git commit -m "energy: ${{ inputs.job }}" && git push
 
   # ------------------------------------------------------------- render: plan
   plan:
