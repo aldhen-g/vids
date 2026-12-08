@@ -118,7 +118,7 @@ def seg_times(idx):
         out += [(x, y) for x, y in piece]
     return tighten([list(p) for p in out])
 
-def tighten(rs, minq=0.40, pad=0.18):
+def tighten(rs, minq=0.80, pad=0.32):
     """Cut dead air in each range using the energy map (not Whisper's word times): any silence >= minq s is shrunk to pad s,
     including silence stuck to the start or end of the range."""
     if E is None: return rs
