@@ -1,0 +1,1 @@
+length 487.7s from 837.8s source, 70 segments, 4 chunks | loudness -15.0 LUFS, true peak 0.6 dBFS | A/V length diff +0.000s | frames 11705/11705 | black frames: none | all checks passed
