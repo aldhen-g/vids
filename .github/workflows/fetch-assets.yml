@@ -4,11 +4,15 @@ on:
     inputs:
       queries: { description: "Commons search queries separated by ;", required: true }
       per_query: { default: "4" }
+permissions: { contents: write }
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 yt-editor/scripts/commons.py assets "${{ inputs.queries }}" ${{ inputs.per_query }}
-      - uses: actions/upload-artifact@v4
-        with: { name: assets, path: assets, retention-days: 3 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd assets && zip -q ../assets.zip * && cd ..
+          gh release create "assets-${{ github.run_id }}" assets.zip assets/meta.json --prerelease --title "assets ${{ github.run_id }}" --notes "storyboard source images"
