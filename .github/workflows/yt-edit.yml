@@ -36,7 +36,7 @@ jobs:
           ffmpeg -hide_banner -filters | grep -q zscale && echo "zscale ok"
       - name: Cache raw video
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: raw.mov
           key: raw-${{ inputs.drive_id }}
@@ -45,6 +45,12 @@ jobs:
         run: |
           gdown "${{ inputs.drive_id }}" -O raw.mov
           ls -la raw.mov
+      - name: Save raw video to cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: raw.mov
+          key: raw-${{ inputs.drive_id }}
       - name: Cache Whisper model
         uses: actions/cache@v4
         with:
