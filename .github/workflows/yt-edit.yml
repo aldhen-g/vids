@@ -16,6 +16,10 @@ on:
         description: "Render version label, e.g. v1"
         required: false
         default: v1
+      preview:
+        description: "1 = fast 720p preview, 0 = full 1080p"
+        required: false
+        default: "1"
 permissions:
   contents: write
 concurrency:
@@ -69,6 +73,7 @@ jobs:
         if: inputs.stage == 'render'
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.preview }}
         run: |
           OUT="${{ inputs.job }}_${{ inputs.version }}.mov"
           python3 yt-editor/scripts/render.py raw.mov "$JOB" "$OUT"

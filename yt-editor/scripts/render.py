@@ -9,6 +9,8 @@ video, job, out = sys.argv[1], sys.argv[2], sys.argv[3]
 cfg = json.load(open(os.path.join(job, "keeps.json")))
 keeps = [(float(a), float(b)) for a, b in cfg["keeps"]]
 X = 0.05  # half crossfade
+PREVIEW = os.environ.get("PREVIEW") == "1"
+H = 720 if PREVIEW else 1080
 work = os.path.join(job, "_work"); os.makedirs(work, exist_ok=True)
 
 def probe(path):
@@ -24,7 +26,7 @@ print("source", st, "dur", dur, "hdr", hdr, flush=True)
 # 1. Cut. Boundaries snap to source frames. Video: one select pass (low memory).
 # Audio: each segment padded by X and crossfaded 2X, so join k lands exactly on video join k.
 r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
-                    "-of", "csv=p=0", video], capture_output=True, text=True, check=True).stdout.strip()
+                    "-of", "default=nw=1:nk=1", video], capture_output=True, text=True, check=True).stdout.split()[0].strip(",")
 num, den = (r.split("/") + ["1"])[:2]; fps = float(num) / float(den)
 keeps = [(round(s * fps) / fps, round(e * fps) / fps) for s, e in keeps]
 keeps = [(s, e) for s, e in keeps if e - s > 0.1]
@@ -33,7 +35,7 @@ wav = os.path.join(work, "audio.wav")
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-vn", "-c:a", "pcm_s16le", "-ar", "48000", wav], check=True)
 tonemap = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,"
            "zscale=t=bt709:m=bt709:r=tv,") if hdr else ""
-scale = "scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)':flags=lanczos,"
+scale = f"scale='if(gt(iw,ih),-2,{H})':'if(gt(iw,ih),{H},-2)':flags=lanczos,"
 sel = "+".join(f"gte(t,{s - 0.5/fps:.4f})*lt(t,{e - 0.5/fps:.4f})" for s, e in keeps)
 g = [f"[0:v]select='{sel}',setpts=N/({fps:.6f}*TB),{scale}{tonemap}format=yuv420p[vout]"]
 inputs = ["-i", video]
@@ -105,7 +107,7 @@ print(f"measured {I} LUFS, gain {gain:.2f} dB", flush=True)
 vf = f"subtitles={assf}" if cfg.get("captions", True) else "null"
 subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-stats", "-i", cut, "-vf", vf,
                 "-af", f"volume={gain:.2f}dB,alimiter=limit=0.84:attack=3:release=40:level=0",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast" if PREVIEW else "medium", "-crf", "26" if PREVIEW else "20", "-pix_fmt", "yuv420p",
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                 "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", out], check=True)
 
