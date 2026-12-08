@@ -32,6 +32,31 @@ def ts(x):
     return f"{int(x//3600)}:{int(x%3600//60):02d}:{x%60:05.2f}"
 
 # ---------------------------------------------------------------- plan
+PHRASES = [  # normalised words -> display text (Whisper mishears these; this is the vocabulary of this channel)
+    (("pre", "vatican", "2"), "pre-Vatican II"), (("pre", "vatican", "ii"), "pre-Vatican II"), (("pre", "vatican", "too"), "pre-Vatican II"),
+    (("vatican", "ii"), "Vatican II"), (("vatican", "2"), "Vatican II"), (("vatican", "two"), "Vatican II"), (("vatican", "too"), "Vatican II"),
+    (("novice", "ordo"), "Novus Ordo"), (("novice", "order"), "Novus Ordo"), (("novus", "ordo"), "Novus Ordo"), (("vetus", "ordo"), "Vetus Ordo"),
+    (("traditional", "latin", "mass"), "Traditional Latin Mass"), (("latin", "mass"), "Latin Mass"), (("sunday", "mass"), "Sunday Mass"),
+    (("holy", "faith"), "Holy Face"), (("holy", "face"), "Holy Face"), (("pope", "leo", "the", "14th"), "Pope Leo XIV"),
+    (("pius", "the", "fifth"), "Pius V"), (("paul", "the", "sixth"), "Paul VI"), (("paul", "vi"), "Paul VI"), (("imago", "dei"), "Imago Dei"),
+    (("tlm",), "TLM"), (("veronica",), "Veronica"), (("tridentine",), "Tridentine"), (("catholicism",), "Catholicism"),
+    (("catholic",), "Catholic"), (("god",), "God"), (("jesus",), "Jesus"), (("christ",), "Christ"), (("christic",), "Christic"),
+    (("bible",), "Bible"), (("i",), "I"), (("i'm",), "I'm"), (("i've",), "I've"), (("i'll",), "I'll"), (("i'd",), "I'd"),
+]
+_n = lambda t: re.sub(r"[^a-z0-9']", "", t.lower())
+
+def fix_words(ew):
+    out, i = [], 0
+    while i < len(ew):
+        for pat, disp in sorted(PHRASES, key=lambda x: -len(x[0])):
+            L = len(pat)
+            if i + L <= len(ew) and tuple(_n(ew[i + k][2]) for k in range(L)) == pat:
+                tail = re.search(r"[.,?!]+$", ew[i + L - 1][2]); txt = disp + (tail.group(0) if tail else "")
+                out.append((ew[i][0], ew[i + L - 1][1], txt)); i += L; break
+        else:
+            out.append(ew[i]); i += 1
+    return out
+
 def captions(keeps, words):
     def remap(t):
         acc = 0.0
@@ -42,6 +67,7 @@ def captions(keeps, words):
     for w in words:
         s, e = remap(w["s"]), remap(w["e"])
         if s is not None and e is not None and e > s: ew.append((s, e, w["w"]))
+    ew = fix_words(ew)
     groups, cur = [], []
     for s, e, t in ew:
         if cur and (len(" ".join(x[2] for x in cur + [(s, e, t)])) > 34 or s - cur[-1][1] > 0.6 or len(cur) >= 7):
@@ -49,11 +75,14 @@ def captions(keeps, words):
         cur.append((s, e, t))
         if re.search(r"[.?!]$", t): groups.append(cur); cur = []
     if cur: groups.append(cur)
-    out = []
+    out, prev_end = [], True
     for k, gr in enumerate(groups):
         s = gr[0][0]; e = max(gr[-1][1] + 0.15, s + 0.6)
         if k + 1 < len(groups): e = min(e, groups[k + 1][0][0])
-        out.append((s, e, " ".join(x[2] for x in gr)))
+        txt = " ".join(x[2] for x in gr)
+        if prev_end: txt = txt[:1].upper() + txt[1:]
+        prev_end = bool(re.search(r"[.?!]$", txt))
+        out.append((s, e, txt))
     return out
 
 ASS_HEAD = """[Script Info]
