@@ -116,7 +116,26 @@ def seg_times(idx):
             else:
                 piece[-1][1] = e_i
         out += [(x, y) for x, y in piece]
-    return [list(p) for p in out]
+    return tighten([list(p) for p in out])
+
+def tighten(rs, minq=0.40, pad=0.18):
+    """Cut dead air inside a range: any real silence >= minq s (by the energy map, not Whisper's word times) is shrunk to pad s each side."""
+    if E is None: return rs
+    res = []
+    for a, b in rs:
+        q, a0 = quiet_mask(a, b)
+        cur, k, n = a, 0, len(q)
+        while k < n:
+            if q[k]:
+                j = k
+                while j < n and q[j]: j += 1
+                t0, t1 = (a0 + k) / 100, (a0 + j) / 100
+                if t1 - t0 >= minq and t0 > cur + 0.1 and t1 < b - 0.05:
+                    res.append([cur, t0 + pad]); cur = t1 - pad
+                k = j
+            else: k += 1
+        res.append([cur, b])
+    return res
 
 keeps = []
 for idx in runs: keeps += seg_times(idx)
