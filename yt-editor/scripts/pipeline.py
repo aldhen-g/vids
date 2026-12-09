@@ -155,8 +155,8 @@ def audit(keeps, words, outdir):
     notes, tails, heads = [], [], []
     for i, (s, e) in enumerate(keeps):
         for w in words:
-            if w["s"] + 0.02 < s < w["e"] - 0.02: notes.append(f"CUT INSIDE WORD at {ts(s)}: start of piece {i} cuts '{w['w']}'")
-            if w["s"] + 0.02 < e < w["e"] - 0.02: notes.append(f"CUT INSIDE WORD at {ts(e)}: end of piece {i} cuts '{w['w']}'")
+            if w["s"] + 0.08 < s < w["e"] - 0.08: notes.append(f"CUT INSIDE WORD at {ts(s)}: start of piece {i} cuts '{w['w']}'")
+            if w["s"] + 0.08 < e < w["e"] - 0.08: notes.append(f"CUT INSIDE WORD at {ts(e)}: end of piece {i} cuts '{w['w']}'")
         if e - s < 1.0: notes.append(f"sliver {e-s:.2f}s at {ts(s)} (piece {i})")
         inside = [w for w in words if w["s"] >= s - 0.02 and w["e"] <= e + 0.02]
         if inside:

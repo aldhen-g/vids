@@ -210,7 +210,8 @@ jobs:
           cat pipe/compare.txt >> pipe/report.txt 2>/dev/null || true
           ffmpeg -v error -i "$OUT" -vf "fps=1/20,scale=384:-2,tile=6x5" -frames:v 1 "${OUT%.mov}_sheet.jpg"
           TAG="${{ inputs.job }}-${{ inputs.version }}"
-          gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file pipe/report.txt --prerelease
+          FILES=("$OUT" "${OUT%.mov}_sheet.jpg"); [ -s "${OUT%.mov}.srt" ] && FILES+=("${OUT%.mov}.srt")
+          gh release create "$TAG" "${FILES[@]}" --title "$TAG" --notes-file pipe/report.txt --prerelease
           cp pipe/report.txt "$JOB/report_${{ inputs.version }}.txt"
           cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt" 2>/dev/null; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
