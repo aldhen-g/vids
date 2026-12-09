@@ -1,0 +1,26 @@
+name: clip-transcribe
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "audio path in repo", required: true }
+permissions: { contents: write }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q faster-whisper
+      - run: |
+          python3 - <<'PY'
+          import json,os
+          from faster_whisper import WhisperModel
+          m=WhisperModel("small.en",compute_type="int8")
+          segs,_=m.transcribe(os.environ["F"],word_timestamps=True,vad_filter=False)
+          out=[]
+          for s in segs:
+              out.append({"s":s.start,"e":s.end,"t":s.text,"w":[{"w":w.word,"s":w.start,"e":w.end} for w in s.words]})
+          json.dump(out,open("clip.json","w"),indent=1)
+          PY
+        env: { F: "${{ inputs.file }}" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "clip-${{ github.run_id }}" clip.json --prerelease --title "clip transcript" --notes "word timings"
