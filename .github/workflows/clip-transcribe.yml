@@ -15,7 +15,9 @@ jobs:
           import json,os
           from faster_whisper import WhisperModel
           m=WhisperModel("small.en",compute_type="int8")
-          segs,_=m.transcribe(os.environ["F"],word_timestamps=True,vad_filter=False)
+          import subprocess,numpy as np
+          raw=subprocess.run(["ffmpeg","-v","error","-i",os.environ["F"],"-ac","1","-ar","16000","-f","f32le","-"],capture_output=True,check=True).stdout
+          segs,_=m.transcribe(np.frombuffer(raw,dtype=np.float32).copy(),word_timestamps=True,vad_filter=False)
           out=[]
           for s in segs:
               out.append({"s":s.start,"e":s.end,"t":s.text,"w":[{"w":w.word,"s":w.start,"e":w.end} for w in s.words]})
