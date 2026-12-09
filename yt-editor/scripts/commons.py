@@ -9,8 +9,15 @@ def get(u):
 meta = []
 for qi, q in enumerate(sys.argv[2].split(";")):
     n = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-    u = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=%d&gsrsearch=%s"
-         "&prop=imageinfo&iiprop=url|extmetadata|size|mime&iiurlwidth=1280&format=json") % (n * 3, urllib.parse.quote(q + " filetype:bitmap"))
+    if q.startswith("page:"):      # images used on an English Wikipedia page
+        u = ("https://en.wikipedia.org/w/api.php?action=query&generator=images&gimlimit=%d&titles=%s"
+             "&prop=imageinfo&iiprop=url|extmetadata|size|mime&iiurlwidth=1280&format=json") % (n * 4, urllib.parse.quote(q[5:]))
+    elif q.startswith("cat:"):     # files in a Commons category
+        u = ("https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtype=file&gcmlimit=%d&gcmtitle=%s"
+             "&prop=imageinfo&iiprop=url|extmetadata|size|mime&iiurlwidth=1280&format=json") % (n * 4, urllib.parse.quote(q[4:]))
+    else:
+        u = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=%d&gsrsearch=%s"
+             "&prop=imageinfo&iiprop=url|extmetadata|size|mime&iiurlwidth=1280&format=json") % (n * 3, urllib.parse.quote(q + " filetype:bitmap"))
     d = json.loads(get(u)).get("query", {}).get("pages", {})
     got = 0
     for p in sorted(d.values(), key=lambda p: p.get("index", 0)):
