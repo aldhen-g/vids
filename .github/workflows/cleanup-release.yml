@@ -1,0 +1,13 @@
+name: cleanup-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "release tag to delete", required: true }
+permissions: { contents: write }
+jobs:
+  del:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "${{ inputs.tag }}" --repo "${{ github.repository }}" --yes --cleanup-tag
