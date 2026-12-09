@@ -15,5 +15,4 @@ jobs:
         run: |
           cat yt-editor/final/*.part > "${{ inputs.name }}"
           ls -la "${{ inputs.name }}"
-          ffprobe -v error -show_entries format=duration,size -of csv=p=0 "${{ inputs.name }}"
           gh release create "${{ inputs.tag }}" "${{ inputs.name }}" --title "${{ inputs.tag }}" --notes "final render" --prerelease
