@@ -1,0 +1,19 @@
+name: publish-final
+on:
+  workflow_dispatch:
+    inputs:
+      name: { description: "output file name", default: "IMG_0910_final_v10.mp4" }
+      tag: { description: "release tag", default: "img0910-final-v10" }
+permissions: { contents: write }
+jobs:
+  pub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat yt-editor/final/*.part > "${{ inputs.name }}"
+          ls -la "${{ inputs.name }}"
+          ffprobe -v error -show_entries format=duration,size -of csv=p=0 "${{ inputs.name }}"
+          gh release create "${{ inputs.tag }}" "${{ inputs.name }}" --title "${{ inputs.tag }}" --notes "final render" --prerelease
