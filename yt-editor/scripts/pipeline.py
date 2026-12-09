@@ -205,10 +205,11 @@ def cmd_assemble(outdir, out):
     ff("-f", "concat", "-safe", "0", "-i", lst, "-i", os.path.join(outdir, "audio.m4a"), "-map", "0:v", "-map", "1:a",
        "-c", "copy", "-movflags", "+faststart", out)
     vw = os.path.join(outdir, "words.json")
-    if plan["captions"] and os.path.exists(vw):
+    if os.path.exists(vw):                                   # always write an .srt from the transcript of the finished cut
         caps = captions(None, json.load(open(vw)))
         with open(os.path.join(outdir, "captions.srt"), "w") as f:
             for n, (a, b, t) in enumerate(caps, 1): f.write(f"{n}\n{srt_t(a)} --> {srt_t(b)}\n{t}\n\n")
+    if plan["captions"] and os.path.exists(vw):               # burn only if asked for
         ev = [f"Dialogue: 0,{ass_t(a)},{ass_t(b)},Cap,,0,0,0,,{t.replace(chr(10), ' ')}" for a, b, t in caps]
         assf = os.path.join(outdir, "final.ass")
         open(assf, "w").write(ASS_HEAD + "\n".join(ev) + "\n")
