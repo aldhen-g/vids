@@ -213,7 +213,7 @@ jobs:
           FILES=("$OUT" "${OUT%.mov}_sheet.jpg"); [ -s "${OUT%.mov}.srt" ] && FILES+=("${OUT%.mov}.srt")
           gh release create "$TAG" "${FILES[@]}" --title "$TAG" --notes-file pipe/report.txt --prerelease
           cp pipe/report.txt "$JOB/report_${{ inputs.version }}.txt"
-          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt" 2>/dev/null; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
+          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt" 2>/dev/null || true; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
           { echo "### ${{ inputs.job }} ${{ inputs.version }} finished"; cat pipe/report.txt; echo; echo "Download: release $TAG"; } >> "$GITHUB_STEP_SUMMARY"
           git add "$JOB"/report_${{ inputs.version }}.txt "$JOB"/readback_${{ inputs.version }}.txt "$JOB"/compare_${{ inputs.version }}.txt || true
