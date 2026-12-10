@@ -96,6 +96,7 @@ jobs:
       - id: p
         run: |
           python3 yt-editor/scripts/pipeline.py plan "$JOB" "${{ inputs.chunks }}" pipe
+          if [ -f "$JOB/panels.json" ]; then python3 yt-editor/scripts/check_panels.py "$JOB"; fi
           echo "chunks=$(python3 -c "import json;print(json.dumps([c['id'] for c in json.load(open('pipe/plan.json'))['chunks']]))")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with: { name: plan, path: pipe, retention-days: 2 }
