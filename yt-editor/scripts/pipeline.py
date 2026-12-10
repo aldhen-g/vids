@@ -132,8 +132,12 @@ def cmd_plan(job, nchunks, outdir, fps=None, dur=None):
                            "out_start": sum(e - s for s, e in keeps[:i0]),
                            "out_dur": sum(e - s for s, e in keeps[i0:i1])})
         i0 = i1
-    plan = {"fps": fps, "dur": dur, "keeps": keeps, "chunks": chunks, "total": total, "captions": cfg.get("captions", True)}
+    pj = os.path.join(job, "panels.json")
+    panels = json.load(open(pj)) if os.path.exists(pj) else []
+    plan = {"fps": fps, "dur": dur, "keeps": keeps, "chunks": chunks, "total": total, "captions": cfg.get("captions", True),
+            "panels": panels, "job": job}
     json.dump(plan, open(os.path.join(outdir, "plan.json"), "w"))
+    audit(keeps, words, outdir)
     caps = captions(keeps, words) if plan["captions"] else []
     with open(os.path.join(outdir, "captions.srt"), "w") as f:
         for k, (s, e, t) in enumerate(caps):
@@ -143,6 +147,29 @@ def cmd_plan(job, nchunks, outdir, fps=None, dur=None):
         ev = [f"Dialogue: 0,{ts(max(s,a)-a)},{ts(min(e,b)-a)},Cap,,0,0,0,,{t}" for s, e, t in caps if e > a and s < b]
         open(os.path.join(outdir, f"chunk_{ch['id']}.ass"), "w").write(ASS_HEAD + "\n".join(ev) + "\n")
     print(f"plan: {len(keeps)} segments, {total:.1f}s, {len(chunks)} chunks, {len(caps)} captions", flush=True)
+
+# ---------------------------------------------------------------- audit (instant, no speech recognition needed)
+def audit(keeps, words, outdir):
+    """Check the cut list against the word timings: cut inside a word, doubled word across a join, slivers, pause lengths."""
+    norm = lambda t: re.sub(r"[^a-z0-9']", "", t.lower())
+    notes, tails, heads = [], [], []
+    for i, (s, e) in enumerate(keeps):
+        for w in words:
+            if w["s"] + 0.08 < s < w["e"] - 0.08: notes.append(f"CUT INSIDE WORD at {ts(s)}: start of piece {i} cuts '{w['w']}'")
+            if w["s"] + 0.08 < e < w["e"] - 0.08: notes.append(f"CUT INSIDE WORD at {ts(e)}: end of piece {i} cuts '{w['w']}'")
+        if e - s < 1.0: notes.append(f"sliver {e-s:.2f}s at {ts(s)} (piece {i})")
+        inside = [w for w in words if w["s"] >= s - 0.02 and w["e"] <= e + 0.02]
+        if inside:
+            tails.append(e - inside[-1]["e"]); heads.append(inside[0]["s"] - s)
+            if i + 1 < len(keeps):
+                nxt = [w for w in words if w["s"] >= keeps[i+1][0] - 0.02 and w["e"] <= keeps[i+1][1] + 0.02]
+                if nxt and norm(nxt[0]["w"]) == norm(inside[-1]["w"]) and norm(nxt[0]["w"]):
+                    notes.append(f"DOUBLED WORD '{inside[-1]['w']}' across join at {ts(e)}")
+    st = lambda a: f"min {min(a):.2f}s avg {sum(a)/len(a):.2f}s" if a else "n/a"
+    head = f"audit: {len(keeps)} pieces; air after last word {st(tails)}; air before first word {st(heads)}; {len(notes)} warnings"
+    open(os.path.join(outdir, "audit.txt"), "w").write(head + "\n" + "\n".join(notes) + "\n")
+    print(head, flush=True)
+    for n in notes[:25]: print("  " + n, flush=True)
 
 # ---------------------------------------------------------------- audio
 def cmd_audio(video, outdir):
@@ -164,7 +191,7 @@ def cmd_audio(video, outdir):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", prog, "-af", "ebur128=peak=true", "-f", "null", "-"],
                        capture_output=True, text=True).stderr
     I = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1]); gain = -14.0 - I + 0.3
-    ff("-i", prog, "-af", f"volume={gain:.2f}dB,alimiter=limit={0.55 if PREVIEW else 0.84}:attack=3:release=40:level=0",
+    ff("-i", prog, "-af", f"volume={gain:.2f}dB,alimiter=limit={0.55 if PREVIEW else 0.78}:attack=3:release=40:level=0",
        "-c:a", "aac", "-b:a", "56k" if PREVIEW else "256k", *(["-ac", "1"] if PREVIEW else []), "-ar", "48000", os.path.join(outdir, "audio.m4a"))
     os.remove(wav); os.remove(prog)
     print(f"audio: measured {I} LUFS, gain {gain:.2f} dB", flush=True)
@@ -181,9 +208,24 @@ def cmd_video(video, outdir, cid):
     # fps first: phone video is variable frame rate; this makes it constant so frame count = time * fps (no drift)
     vf = f"fps={fps:.6f}:round=near,select='{sel}',setpts=N/({fps:.6f}*TB),{scale},format=yuv420p"
     # captions are NOT burned here: they are built from the transcript of the finished cut and burned in assemble
-    gf = os.path.join(outdir, f"vgraph_{cid}.txt"); open(gf, "w").write(f"[0:v]{vf}[v]")
+    # Panels: full-frame images/clips swapped in on hard cuts, windows given on the FINAL timeline (jobs/<job>/panels.json).
+    a_out, b_out = ch["out_start"], ch["out_start"] + ch["out_dur"]
+    pin, graph, last, k = [], [f"[0:v]{vf}[b0]"], "b0", 1
+    for pn in plan.get("panels", []):
+        wins = [(max(a, a_out) - a_out, min(b, b_out) - a_out) for a, b in pn["windows"] if b > a_out and a < b_out]
+        if not wins: continue
+        src = os.path.join(plan["job"], pn["src"]); first = min(a for a, b in wins)
+        if src.lower().endswith((".png", ".jpg", ".jpeg")):
+            pin += ["-loop", "1", "-framerate", f"{fps:.6f}", "-t", f"{b_out-a_out+0.5:.3f}", "-i", src]; shift = 0
+        else:
+            pin += ["-i", src]; shift = pn.get("start", min(a for a, b in pn["windows"])) - a_out   # clip starts at its first window
+        en = "+".join(f"between(t,{a:.4f},{b:.4f})" for a, b in wins)
+        graph.append(f"[{k}:v]scale=-2:{H}:flags=lanczos,format=yuv420p,setpts=PTS+({shift:.4f})/TB[q{k}]")
+        graph.append(f"[{last}][q{k}]overlay=0:0:enable='{en}':eof_action=pass[b{k}]"); last = f"b{k}"; k += 1
+    graph.append(f"[{last}]null[v]")
+    gf = os.path.join(outdir, f"vgraph_{cid}.txt"); open(gf, "w").write(";\n".join(graph))
     out = os.path.join(outdir, f"chunk_{cid}.mp4")
-    ff("-ss", f"{seek:.4f}", "-t", f"{span:.4f}", "-i", video, "-filter_complex_script", gf, "-map", "[v]", "-an",
+    ff("-ss", f"{seek:.4f}", "-t", f"{span:.4f}", "-i", video, *pin, "-filter_complex_script", gf, "-map", "[v]", "-an",
        "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast" if PREVIEW else "faster",
        "-crf", "34" if PREVIEW else "19", *(["-maxrate", "300k", "-bufsize", "600k"] if PREVIEW else []), "-pix_fmt", "yuv420p", "-g", "48", "-bf", "2",
        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", out)
@@ -237,6 +279,8 @@ def cmd_assemble(outdir, out):
     rep = (f"length {dur_of(out):.1f}s from {plan['dur']:.1f}s source, {len(plan['keeps'])} segments, {len(plan['chunks'])} chunks | "
            f"loudness {I} LUFS, true peak {TP} dBFS | A/V length diff {vd-ad:+.3f}s | frames {frames}/{want} | "
            f"black frames: {blacks or 'none'} | {'PROBLEMS: ' + '; '.join(problems) if problems else 'all checks passed'}")
+    ap = os.path.join(outdir, "audit.txt")
+    if os.path.exists(ap): rep += "\n" + open(ap).read().strip()
     print(rep, flush=True); open(os.path.join(outdir, "report.txt"), "w").write(rep + "\n")
     if problems: sys.exit(3)
 

@@ -21,9 +21,13 @@ on:
         required: false
         default: "1"
       chunks:
-        description: "How many parallel render pieces"
+        description: "How many parallel render pieces (more = faster, 8-12 is good)"
         required: false
-        default: "4"
+        default: "8"
+      verify:
+        description: "1 = also re-transcribe the finished audio (slow, ~12 min, optional). 0 = fast checks only"
+        required: false
+        default: "0"
 permissions:
   contents: write
 concurrency:
@@ -135,6 +139,7 @@ jobs:
 
   # ------------------------------------------------------------- render: read the finished audio back (parallel with picture)
   verify:
+    if: inputs.verify == '1'
     needs: audio
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -187,7 +192,7 @@ jobs:
 
   # ------------------------------------------------------------- render: join, check, publish
   assemble:
-    needs: [plan, audio, video, verify]
+    needs: [plan, audio, video]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -201,13 +206,15 @@ jobs:
         run: |
           OUT="${{ inputs.job }}_${{ inputs.version }}.mov"
           python3 yt-editor/scripts/pipeline.py assemble pipe "$OUT"
-          python3 yt-editor/scripts/compare.py "$JOB/edit_script.txt" pipe/transcript.txt pipe/compare.txt || true
+          [ -f pipe/transcript.txt ] && python3 yt-editor/scripts/compare.py "$JOB/edit_script.txt" pipe/transcript.txt pipe/compare.txt || true
           cat pipe/compare.txt >> pipe/report.txt 2>/dev/null || true
           ffmpeg -v error -i "$OUT" -vf "fps=1/20,scale=384:-2,tile=6x5" -frames:v 1 "${OUT%.mov}_sheet.jpg"
           TAG="${{ inputs.job }}-${{ inputs.version }}"
-          gh release create "$TAG" "$OUT" "${OUT%.mov}.srt" "${OUT%.mov}_sheet.jpg" --title "$TAG" --notes-file pipe/report.txt --prerelease
+          FILES=("$OUT" "${OUT%.mov}_sheet.jpg"); [ -s "${OUT%.mov}.srt" ] && FILES+=("${OUT%.mov}.srt")
+          gh release create "$TAG" "${FILES[@]}" --title "$TAG" --notes-file pipe/report.txt --prerelease
           cp pipe/report.txt "$JOB/report_${{ inputs.version }}.txt"
-          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt"; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
+          cp pipe/transcript.txt "$JOB/readback_${{ inputs.version }}.txt" 2>/dev/null || true; cp pipe/compare.txt "$JOB/compare_${{ inputs.version }}.txt" 2>/dev/null || true
           git config user.name "yt-edit bot"; git config user.email "actions@users.noreply.github.com"
+          { echo "### ${{ inputs.job }} ${{ inputs.version }} finished"; cat pipe/report.txt; echo; echo "Download: release $TAG"; } >> "$GITHUB_STEP_SUMMARY"
           git add "$JOB"/report_${{ inputs.version }}.txt "$JOB"/readback_${{ inputs.version }}.txt "$JOB"/compare_${{ inputs.version }}.txt || true
           git commit -m "render: ${{ inputs.job }} ${{ inputs.version }}" && git push || true
